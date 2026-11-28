@@ -1,4 +1,10 @@
 const english = {
+  "Elenca i percorsi plist modificati": "List changed plist paths",
+  "Tutti gli stati": "All statuses",
+  "Versione non valida": "Invalid version",
+  "Nessun kext escluso per la destinazione": "No kexts excluded for the target",
+  "Stato componente": "Component status",
+  "Confronta con un altro plist…": "Compare with another plist…",
   "Monitoraggio cartella non disponibile.": "Folder monitoring is unavailable.",
   "La bozza è cambiata durante il salvataggio.": "The draft changed while saving.",
   "Backup ZIP incompleto": "Incomplete ZIP backup",
@@ -349,7 +355,6 @@ const english = {
   "Disabilitato · verificare i requisiti OTA": "Disabled · check OTA requirements",
   "Assente o disattivato": "Missing or disabled",
   "Impostazione predefinita": "Default setting",
-  "Nessun limite inferiore alla destinazione": "No upper bound below the target",
   "Attivo · verificare la mappa USB": "Enabled · review the USB map",
   "Cache GitHub non disponibile": "GitHub cache unavailable",
   "Risposta GitHub non valida": "Invalid GitHub response",

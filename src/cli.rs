@@ -18,6 +18,7 @@ pub enum Action {
     Help,
     Version,
     Check(PathBuf),
+    Compare(PathBuf, PathBuf),
     Sort(PathBuf, bool),
     Anonymize(PathBuf, PathBuf),
 }
@@ -32,6 +33,7 @@ pub fn parse(args: &[OsString]) -> Result<Action> {
         [s] if *s == "--help" => Action::Help,
         [s] if *s == "--version" => Action::Version,
         [s, p] if *s == "--check" && path(p) => Action::Check(p.into()),
+        [s, a, b] if *s == "--compare" && path(a) && path(b) => Action::Compare(a.into(), b.into()),
         [s, p] if *s == "--sort-kexts" && path(p) => Action::Sort(p.into(), false),
         [s, p, f] if *s == "--sort-kexts" && *f == "--dry-run" && path(p) => {
             Action::Sort(p.into(), true)
@@ -67,6 +69,14 @@ fn translate_in(s: &str, en: bool) -> String {
     }
     if let Some((a, b)) = s.split_once(": ") {
         return format!("{}: {}", translate_in(a, en), translate_in(b, en));
+    }
+    for (it, english) in MESSAGES.iter() {
+        let (from, to) = if en { (it, english) } else { (english, it) };
+        if from.ends_with(' ')
+            && let Some(suffix) = s.strip_prefix(from)
+        {
+            return format!("{to}{suffix}");
+        }
     }
     s.into()
 }
@@ -155,14 +165,23 @@ fn sort(path: &Path, dry: bool) -> Result<u8> {
 pub fn run(action: Action) -> Result<u8> {
     match action {
         Action::Help => println!(
-            "{}: oc-setup-easy\n  --check <config.plist>  {}\n  --sort-kexts <EFI/OC> [--dry-run]  {}\n  --anonymize <input.plist> <output.plist>  {}\n  --help\n  --version",
+            "{}: oc-setup-easy\n  --check <config.plist>  {}\n  --compare <reference.plist> <config.plist>  {}\n  --sort-kexts <EFI/OC> [--dry-run]  {}\n  --anonymize <input.plist> <output.plist>  {}\n  --help\n  --version",
             translate("Uso"),
             translate("Verifica con ocvalidate e diagnostica locale"),
+            translate("Elenca i percorsi plist modificati"),
             translate("Ordina i kext per dipendenze"),
             translate("Esporta una copia anonimizzata")
         ),
         Action::Version => println!("OC Setup Easy {}", env!("CARGO_PKG_VERSION")),
         Action::Check(path) => return check(&path),
+        Action::Compare(reference, config) => {
+            let read = |p: &Path| P::from_file(p).with_context(|| p.display().to_string());
+            let paths = plist_tools::changed_paths(&read(&reference)?, &read(&config)?)?;
+            for path in &paths {
+                println!("{path}");
+            }
+            return Ok(u8::from(!paths.is_empty()));
+        }
         Action::Sort(path, dry) => return sort(&path, dry),
         Action::Anonymize(a, b) => {
             plist_tools::export(&workspace::xml(&fs::read(a)?)?, &b)?;
@@ -184,6 +203,10 @@ mod tests {
         assert_eq!(args(&["-psn_0_123"])?, Action::Gui);
         assert_eq!(args(&["--check", "a b"])?, Action::Check("a b".into()));
         assert_eq!(
+            args(&["--compare", "old", "new"])?,
+            Action::Compare("old".into(), "new".into())
+        );
+        assert_eq!(
             args(&["--sort-kexts", "EFI", "--dry-run"])?,
             Action::Sort("EFI".into(), true)
         );
@@ -197,6 +220,8 @@ mod tests {
             &["--dry-run"][..],
             &["--anonymize", "a"],
             &["--check", "--version"],
+            &["--compare", "only-one"],
+            &["--compare", "--version", "a"],
             &["--sort-kexts", "EFI", "force"],
         ] {
             assert!(args(bad).is_err());
@@ -232,6 +257,10 @@ mod tests {
     }
     #[test]
     fn cli_and_webview_share_both_translations() {
+        assert_eq!(
+            translate_in("Collegamento simbolico in Drivers", true),
+            "Symbolic link in Drivers"
+        );
         assert_eq!(
             translate_in("Argomenti non validi: --help", true),
             "Invalid arguments: --help"

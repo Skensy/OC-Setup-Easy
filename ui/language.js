@@ -1,5 +1,5 @@
 "use strict";
-let language = "it";
+let language = "en";
 function t(label) {
   return language === "en" &&
     Object.prototype.hasOwnProperty.call(english, label)
@@ -20,7 +20,7 @@ function translatedError(message) {
   return s;
 }
 function languageUI(lang) {
-  language = lang === "en" ? "en" : "it";
+  language = lang === "it" ? "it" : "en";
   document.documentElement.lang = language;
   document.querySelector(".brand small").textContent = t("Utilità OpenCore");
   document.querySelector("#language").value = language;

@@ -7,13 +7,17 @@ function matchingLines(text, query) {
 }
 function filterView() {
   const query = $("#find").value.trim().toLowerCase();
-  if (st.page === "files") {
-    document.querySelectorAll(".component").forEach((row) => {
-      row.hidden = !row
-        .querySelector(".entry")
-        .textContent.toLowerCase()
-        .includes(query);
-    });
+  if (st.page === "files" && st.w) {
+    const rows = document.querySelectorAll(".component");
+    let matches = 0;
+    for (const row of rows) {
+      row.hidden =
+        (st.componentFilter !== "all" &&
+          st.componentFilter !== row.dataset.status) ||
+        !row.querySelector(".entry").textContent.toLowerCase().includes(query);
+      if (!row.hidden) matches++;
+    }
+    $("#component-empty").hidden = !rows.length || matches > 0;
   } else if (st.page === "system" && st.logs) {
     document.querySelectorAll("#content details").forEach((row, i) => {
       const file = st.logs[i];

@@ -17,7 +17,15 @@ fn differences(a: Option<&P>, b: Option<&P>, path: &str, out: &mut Vec<String>) 
     match (a, b) {
         (Some(P::Dictionary(x)), Some(P::Dictionary(y))) => {
             for key in x.keys().chain(y.keys()).collect::<BTreeSet<_>>() {
-                differences(x.get(key), y.get(key), &format!("{path}/{key}"), out);
+                let child = if key.is_empty()
+                    || key.contains(['/', '[', ']', '"', '\\'])
+                    || key.chars().any(char::is_control)
+                {
+                    format!("{path}[{}]", json!(key))
+                } else {
+                    format!("{path}/{key}")
+                };
+                differences(x.get(key), y.get(key), &child, out);
             }
         }
         (Some(P::Array(x)), Some(P::Array(y))) => {
@@ -37,20 +45,26 @@ fn differences(a: Option<&P>, b: Option<&P>, path: &str, out: &mut Vec<String>) 
         )),
     }
 }
-pub fn diff(disk: &str, draft: &str) -> Result<Value> {
-    let mut paths = Vec::new();
-    differences(
-        Some(&P::from_reader_xml(disk.as_bytes())?),
-        Some(&P::from_reader_xml(draft.as_bytes())?),
-        "",
-        &mut paths,
+pub fn changed_paths(before: &P, after: &P) -> Result<Vec<String>> {
+    ensure!(
+        before.as_dictionary().is_some() && after.as_dictionary().is_some(),
+        "La radice del plist deve essere un dizionario"
     );
+    let mut paths = Vec::new();
+    differences(Some(before), Some(after), "", &mut paths);
+    Ok(paths)
+}
+pub fn diff(disk: &str, draft: &str, reference_label: &str) -> Result<Value> {
+    let paths = changed_paths(
+        &P::from_reader_xml(disk.as_bytes())?,
+        &P::from_reader_xml(draft.as_bytes())?,
+    )?;
     let mut a = NamedTempFile::new()?;
     a.write_all(disk.as_bytes())?;
     let mut b = NamedTempFile::new()?;
     b.write_all(draft.as_bytes())?;
     let res = Command::new("/usr/bin/diff")
-        .args(["-u", "-L", "config.plist", "-L", "draft.plist"])
+        .args(["-u", "-L", reference_label, "-L", "draft.plist"])
         .arg(a.path())
         .arg(b.path())
         .output()?;
@@ -197,6 +211,7 @@ mod tests {
         let d = diff(
             a,
             &a.replace("<string>1</string>", "<integer>1</integer><true/>"),
+            "config.plist",
         )?;
         assert_eq!(d["paths"], json!(["~ /A[0]", "+ /A[1]"]));
         assert!(d["xml"].as_str().unwrap().contains("+<plist>"));

@@ -84,6 +84,7 @@ const st = {
   mode: "fields",
   section: "",
   group: "Kexts",
+  componentFilter: "all",
   validation: null,
   reports: {},
   history: {},
@@ -351,6 +352,7 @@ function openData(data) {
     patched: false,
     live: null,
     queries: {},
+    componentFilter: "all",
     w: data,
     history: {},
     changed: {},
@@ -866,11 +868,39 @@ function groupControls() {
     "</div>"
   );
 }
+const componentStates = {
+  all: "Tutti gli stati",
+  missing: "File assente",
+  unregistered: "Solo su disco",
+  enabled: "Attivo",
+  disabled: "Disattivato",
+};
+function componentState(row) {
+  if (!row.file) return "missing";
+  if (row.index === undefined) return "unregistered";
+  return row.enabled ? "enabled" : "disabled";
+}
 function filePanel() {
-  let rows = inventoryRows();
+  const rows = inventoryRows();
   return (
     groupControls() +
     '<div class="actions">' +
+    "<label>" +
+    t("Stato componente") +
+    ' <select id="component-filter">' +
+    Object.entries(componentStates)
+      .map(
+        ([value, label]) =>
+          '<option value="' +
+          value +
+          '"' +
+          (st.componentFilter === value ? " selected" : "") +
+          ">" +
+          t(label) +
+          "</option>",
+      )
+      .join("") +
+    "</select></label>" +
     (st.group === "ACPI"
       ? st.w.iasl
         ? btn(t("Compila sorgente DSL"), "compile", "", "acpi")
@@ -889,6 +919,7 @@ function filePanel() {
     (rows
       .map((r, i) => {
         const configured = r.index !== undefined;
+        const status = componentState(r);
         const orderIssues =
           st.group === "Kexts" && r.enabled
             ? (r.file?.dependencies || []).flatMap((dep) => {
@@ -927,7 +958,9 @@ function filePanel() {
           .filter(Boolean)
           .join(" · ");
         return (
-          '<div class="row component"><i>' +
+          '<div class="row component" data-status="' +
+          status +
+          '"><i>' +
           icon(
             {
               Kexts: "chip",
@@ -952,16 +985,7 @@ function filePanel() {
               i +
               '"></div></details>'
             : "") +
-          tag(
-            !r.file
-              ? t("File assente")
-              : !configured
-                ? t("Solo su disco")
-                : r.enabled
-                  ? t("Attivo")
-                  : t("Disattivato"),
-            !r.file || !configured,
-          ) +
+          tag(t(componentStates[status]), !r.file || !configured) +
           (configured
             ? (get(r.n, "Enabled")
                 ? btn(
@@ -985,6 +1009,9 @@ function filePanel() {
       '<div class="empty">' +
         t("Nessuna voce in questa categoria.") +
         "</div>") +
+    '<div id="component-empty" class="empty" role="status" hidden>' +
+    t("Nessun risultato") +
+    "</div>" +
     "</div>"
   );
 }
@@ -1075,6 +1102,7 @@ function validation() {
       ) +
       "</p>") +
     btn(t("Controlla aggiornamenti kext"), "checkKexts") +
+    btn(t("Confronta con un altro plist…"), "compareFile", "", "diff") +
     btn(t("Confronta con Sample.plist"), "sampleFile") +
     (st.w.releaseSample
       ? btn(t("Confronta con il Sample.plist della release"), "sampleRelease")
@@ -1131,6 +1159,7 @@ async function act(a) {
     st.section = target[0];
     st.page = "config";
     st.mode = "fields";
+    st.queries.config = "";
     draw();
     return;
   }
@@ -1337,10 +1366,12 @@ async function act(a) {
           notice(t("Backup ZIP creato in ") + (await rpc("applyUpdate")));
         break;
       }
+      case "compareFile":
       case "diff": {
-        const d = await rpc("diff", { xml: st.xml });
+        const d = await rpc(a, { xml: st.xml });
+        if (!d) break;
         await preview(
-          t("Mostra modifiche"),
+          a === "diff" ? "Mostra modifiche" : "Confronta con un altro plist…",
           [...d.paths, d.xml].filter(Boolean).join("\n") ||
             t("Nessuna modifica"),
         );
@@ -1534,6 +1565,10 @@ document.addEventListener("input", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
+  if (e.target.id === "component-filter") {
+    st.componentFilter = e.target.value;
+    filterView();
+  }
   if (e.target.hasAttribute("data-volume")) {
     st.volumeUUID = st.disks[Number(e.target.dataset.volume)].uuid;
     draw();

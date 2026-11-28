@@ -7,12 +7,11 @@ extern char *oc_request(const char *);
 extern void oc_free(char *);
 
 BOOL oc_english(void) {
+  NSString *domain = NSBundle.mainBundle.bundleIdentifier ?: @"io.github.skensy.ocsetupeasy";
   NSString *choice = [NSUserDefaults.standardUserDefaults
-      persistentDomainForName:@"io.github.skensy.ocsetupeasy"]
+      persistentDomainForName:domain]
       [@"InterfaceLanguage"];
-  return choice ? [choice isEqual:@"en"]
-                : ![NSLocale.preferredLanguages.firstObject.lowercaseString
-                      hasPrefix:@"it"];
+  return ![choice isEqual:@"it"];
 }
 
 @interface App : NSObject <NSApplicationDelegate, NSWindowDelegate,
@@ -225,8 +224,8 @@ static void fileEvents(ConstFSEventStreamRef stream, void *context,
                                     withExtension:@"html"
                                      subdirectory:@"ui"];
   if (!self.page) {
-    fprintf(stderr, "Risorse della finestra assenti. Esegui "
-                    "./scripts/build-app.sh e apri il bundle in dist.\n");
+    fprintf(stderr, "%s\n", [self it:@"Risorse della finestra assenti. Esegui ./scripts/build-app.sh e apri il bundle in dist."
+                                  en:@"Window resources missing. Run ./scripts/build-app.sh and open the app in dist."].UTF8String);
     [NSApp terminate:nil];
     return;
   }
@@ -346,9 +345,11 @@ static void fileEvents(ConstFSEventStreamRef stream, void *context,
   }
   if ([op isEqual:@"sample"])
     [req removeObjectForKey:@"path"];
-  if ([op isEqual:@"sample"] && [req[@"choose"] boolValue]) {
+  if (([op isEqual:@"sample"] && [req[@"choose"] boolValue]) || [op isEqual:@"compareFile"]) {
     NSOpenPanel *panel = [NSOpenPanel openPanel];
-    panel.title = [self it:@"Seleziona Sample.plist" en:@"Choose Sample.plist"];
+    panel.title = [op isEqual:@"compareFile"]
+        ? [self it:@"Seleziona il plist di riferimento" en:@"Choose a reference plist"]
+        : [self it:@"Seleziona Sample.plist" en:@"Choose Sample.plist"];
     panel.allowedContentTypes = @[ UTTypePropertyList ];
     panel.canChooseDirectories = NO;
     if ([panel runModal] != NSModalResponseOK) {

@@ -173,7 +173,13 @@ fn dispatch(req: &Value) -> Result<Value> {
                 }
                 "checkUpdate" => maintenance::check_update(w),
                 "applyUpdate" => maintenance::apply_update(w),
-                "diff" => plist_tools::diff(&w.disk_xml()?, field("xml")?),
+                "diff" => plist_tools::diff(&w.disk_xml()?, field("xml")?, "config.plist"),
+                "compareFile" => {
+                    let path = field("path")?;
+                    let reference =
+                        workspace::xml(&std::fs::read(path).with_context(|| path.to_owned())?)?;
+                    plist_tools::diff(&reference, field("xml")?, path)
+                }
                 "export" => {
                     plist_tools::export(field("xml")?, Path::new(field("path")?))?;
                     Ok(json!(field("path")?))
@@ -240,7 +246,8 @@ unsafe extern "C" fn oc_free(ptr: *mut c_char) {
 }
 
 fn main() -> std::process::ExitCode {
-    match cli::parse(&std::env::args_os().skip(1).collect::<Vec<_>>()) {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    match cli::parse(&args) {
         Ok(cli::Action::Gui) => {
             unsafe { run_window() };
             std::process::ExitCode::SUCCESS
@@ -250,7 +257,11 @@ fn main() -> std::process::ExitCode {
                 Ok(code) => code,
                 Err(e) => {
                     eprintln!("{}", cli::translate(&format!("{e:#}")));
-                    1
+                    if args.first().is_some_and(|flag| flag == "--compare") {
+                        2
+                    } else {
+                        1
+                    }
                 }
             };
             std::process::ExitCode::from(code)

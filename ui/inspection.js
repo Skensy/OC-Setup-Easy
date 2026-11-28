@@ -173,6 +173,41 @@ function livePanel() {
     "</section>"
   );
 }
+// The target is the first release of the selected Darwin major (N.0.0).
+function excludedKernelBound(min, max, target) {
+  for (const [field, raw] of [
+    ["MinKernel", min],
+    ["MaxKernel", max],
+  ]) {
+    if (!raw) continue;
+    if (!/^\d+(?:\.\d+){0,2}$/.test(raw))
+      return field + " " + raw + " · " + t("Versione non valida");
+    const [major, minor = 0, patch = 0] = raw.split(".").map(Number);
+    const aboveTarget =
+      major > target || (major === target && (minor > 0 || patch > 0));
+    if (field === "MinKernel" ? aboveTarget : major < target)
+      return field + " " + raw;
+  }
+  return "";
+}
+function restrictEventsStatus(entries, files, hasTarget) {
+  const isRestrict = (entry) =>
+    pathKey(entry.path).split("/").pop() === "restrictevents.kext";
+  const configured = entries.filter(isRestrict);
+  const installed = files.filter(isRestrict);
+  if (!configured.length)
+    return installed.length ? "Disattivato" : "Assente o disattivato";
+  if (!hasTarget) return "Non disponibile";
+  const eligible = configured.filter((entry) => !entry.limit);
+  if (!eligible.length) return "Fuori intervallo per la destinazione";
+  const present = installed.filter((file) =>
+    eligible.some((entry) => pathKey(entry.path) === pathKey(file.path)),
+  );
+  if (!present.length) return "File assente";
+  return present.some((file) => file.valid !== false)
+    ? "Attivo"
+    : "Bundle incompleto";
+}
 function readiness() {
   let doc;
   try {
@@ -188,35 +223,20 @@ function readiness() {
       get(k, "Enabled")?.tagName === "true" &&
       ["Any", "", "x86_64"].includes(get(k, "Arch")?.textContent || ""),
   );
-  const target = st.targetDarwin || Number(st.system.kernel?.split(".")[0]) + 1;
-  const version = (s) => s.split(".").map(Number);
-  const before = (a, b) => {
-    for (let i = 0; i < 3; i++)
-      if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) < (b[i] || 0);
-    return false;
-  };
-  const limits = enabled.filter((k) => {
-    const max = get(k, "MaxKernel")?.textContent;
-    return max && before(version(max), [target, 0, 0]);
-  });
+  const target = st.targetDarwin || parseInt(st.system.kernel, 10) + 1;
+  const hasTarget = Number.isInteger(target) && target > 0;
+  const entries = enabled.map((k) => ({
+    path: get(k, "BundlePath")?.textContent || "",
+    limit: hasTarget
+      ? excludedKernelBound(
+          get(k, "MinKernel")?.textContent,
+          get(k, "MaxKernel")?.textContent,
+          target,
+        )
+      : "",
+  }));
   const secure = at("Misc", "Security", "SecureBootModel")?.textContent;
   const xhci = at("Kernel", "Quirks", "XhciPortLimit")?.tagName;
-  const isRestrict = (path) =>
-    path?.split("/").pop()?.toLowerCase() === "restrictevents.kext";
-  const restrict = enabled.find((k) =>
-    isRestrict(get(k, "BundlePath")?.textContent),
-  );
-  const installed = st.w.inventory.Kexts.some((f) => isRestrict(f.path));
-  const restrictStatus =
-    restrict && !installed
-      ? "File assente"
-      : !installed
-        ? "Assente o disattivato"
-        : !restrict
-          ? "Disattivato"
-          : limits.includes(restrict)
-            ? "Fuori intervallo per la destinazione"
-            : "Attivo";
   const guid = "4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102";
   const variable = at("NVRAM", "Add", guid, "revpatch");
   let flags = variable?.textContent;
@@ -243,18 +263,19 @@ function readiness() {
           ? t("Disabilitato · verificare i requisiti OTA")
           : secure,
       ],
-      ["RestrictEvents", t(restrictStatus)],
+      [
+        "RestrictEvents",
+        t(restrictEventsStatus(entries, st.w.inventory.Kexts, hasTarget)),
+      ],
       ["revpatch", patch || t("Impostazione predefinita")],
       [
-        "MaxKernel",
-        limits
-          .map(
-            (k) =>
-              get(k, "BundlePath")?.textContent +
-              " ≤ " +
-              get(k, "MaxKernel").textContent,
-          )
-          .join(", ") || t("Nessun limite inferiore alla destinazione"),
+        "MinKernel / MaxKernel",
+        !hasTarget
+          ? t("Non disponibile")
+          : entries
+              .filter((e) => e.limit)
+              .map((e) => e.path + " · " + e.limit)
+              .join(", ") || t("Nessun kext escluso per la destinazione"),
       ],
       [
         "XhciPortLimit",
